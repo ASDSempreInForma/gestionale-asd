@@ -30,6 +30,9 @@ const STATI = [
   { value: 'svolta', label: 'Svolta', badge: '#1f8a52' },
   { value: 'sospesa', label: 'Sospesa (festività/ponte)', badge: '#9a9a9a' },
   { value: 'assente_senza_sostituto', label: 'Assente, nessun sostituto', badge: '#c0392b' },
+  // 27/11/2026: allieve tutte assenti senza preavviso — la lezione conta nel pacchetto
+  // (non slitta, non si recupera) e l'insegnante non viene pagata.
+  { value: 'persa', label: 'Persa (allieve assenti senza preavviso)', badge: '#8e44ad' },
 ];
 function euro(n) { return n == null ? '—' : `€ ${Number(n).toFixed(2)}`; }
 
