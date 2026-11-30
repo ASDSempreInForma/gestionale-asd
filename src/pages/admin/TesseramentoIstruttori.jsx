@@ -101,6 +101,7 @@ export default function TesseramentoIstruttori({ onChiudi }) {
   const [salvando, setSalvando] = useState(false);
   const [esitoImport, setEsitoImport] = useState("");
   const [righeVuote, setRigheVuote] = useState(3);
+  const [conNote, setConNote] = useState(true); // 30/11/2026: elenco con o senza la colonna Note
   const [incarichi, setIncarichi] = useState({}); // istruttore_id -> { corsi:[{disciplina,sede}], sede:bool }
 
   // Import del CSV rilasciato dal portale dopo il tesseramento (19/10/2026):
@@ -223,9 +224,9 @@ export default function TesseramentoIstruttori({ onChiudi }) {
           { id: "numero", label: "N." },
           { id: "nominativo", label: "Nome e Cognome" },
           { id: "telefono", label: "N. Telefono" },
-          { id: "note_manuali", label: "Note" },
+          ...(conNote ? [{ id: "note_manuali", label: "Note" }] : []),
         ],
-        righe: persone.map((t, i) => [String(i + 1), `${String(t.cognome).toUpperCase()}   ${String(t.nome).toUpperCase()}`, t.telefono || "", notaDi(t)]),
+        righe: persone.map((t, i) => [String(i + 1), `${String(t.cognome).toUpperCase()}   ${String(t.nome).toUpperCase()}`, t.telefono || "", notaDi(t)].slice(0, conNote ? 4 : 3)),
         righeVuoteExtra: Number(righeVuote) || 0,
         nomeFile: `Lista_Istruttori_Collaboratori_${stagioneCorrente().replace("/", "-")}.pdf`,
       });
@@ -323,6 +324,7 @@ export default function TesseramentoIstruttori({ onChiudi }) {
               </div>
             </details>
             <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", fontSize: 12.5 }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 5, cursor: "pointer" }}><input type="checkbox" checked={conNote} onChange={(e) => setConNote(e.target.checked)} /> Stampa le note</label>
               <label>Righe vuote in fondo <input type="number" min="0" max="30" value={righeVuote} onChange={(e) => setRigheVuote(e.target.value)} style={{ width: 55, marginLeft: 4, padding: "3px 5px" }} /></label>
               <button disabled={!!stampa} onClick={stampaElenco} style={btn("#374151", "white")}>{stampa === "elenco" ? "Preparo…" : "🖨️ Stampa elenco (PDF)"}</button>
             </div>

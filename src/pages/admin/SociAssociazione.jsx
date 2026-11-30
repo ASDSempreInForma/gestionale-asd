@@ -225,6 +225,7 @@ export default function SociAssociazione() {
   const [stampa, setStampa] = useState("");
   const [senzaFirma, setSenzaFirma] = useState(true);
   const [righeVuote, setRigheVuote] = useState(5);
+  const [conNote, setConNote] = useState(true); // 30/11/2026: elenco con o senza la colonna Note
   const [qualLib, setQualLib] = useState("APR");
   const [assLib, setAssLib] = useState(".A1 (EX BASE 1) ASSOCIATI PRATICANTI");
 
@@ -263,9 +264,9 @@ export default function SociAssociazione() {
           { id: "numero", label: "N." },
           { id: "nominativo", label: "Nome e Cognome" },
           { id: "telefono", label: "N. Telefono" },
-          { id: "note_manuali", label: "Note" },
+          ...(conNote ? [{ id: "note_manuali", label: "Note" }] : []),
         ],
-        righe: persone.map((p, i) => [String(i + 1), `${String(p.cognome).toUpperCase()}   ${String(p.nome).toUpperCase()}`, p.telefono || "", p.note || ""]),
+        righe: persone.map((p, i) => [String(i + 1), `${String(p.cognome).toUpperCase()}   ${String(p.nome).toUpperCase()}`, p.telefono || "", p.note || ""].slice(0, conNote ? 4 : 3)),
         righeVuoteExtra: Number(righeVuote) || 0,
         nomeFile: `Lista_Soci_${stagioneCorrente().replace("/", "-")}.pdf`,
       });
@@ -356,6 +357,7 @@ export default function SociAssociazione() {
           <div style={card}>
             <div style={{ fontSize: 13.5, fontWeight: 700, marginBottom: 8 }}>🖨️ Lista soci</div>
             <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", fontSize: 12.5 }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 5, cursor: "pointer" }}><input type="checkbox" checked={conNote} onChange={(e) => setConNote(e.target.checked)} /> Stampa le note</label>
               <label>Righe vuote in fondo <input type="number" min="0" max="30" value={righeVuote} onChange={(e) => setRigheVuote(e.target.value)} style={{ width: 55, marginLeft: 4, padding: "3px 5px" }} /></label>
               <button disabled={!!stampa} onClick={stampaLista} style={btn("#2D6A4F", "white")}>{stampa === "lista" ? "Preparo…" : "🖨️ Stampa lista SOCI (PDF)"}</button>
             </div>
