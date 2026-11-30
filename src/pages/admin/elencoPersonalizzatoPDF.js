@@ -42,7 +42,7 @@ const ALTEZZA_RIGA_DEFAULT = ALTEZZE_RIGA.medio;
 const ALTEZZA_INTESTAZIONE_TABELLA = 22;
 const MARGINE_INFERIORE_SICUREZZA = 40;
 
-export async function generaElencoPDF({ colonne, righe, corsoUnico, stagioneNome, titolo = "SOCI E TESSERATI", righeVuoteExtra = 0, altezzaRiga = ALTEZZA_RIGA_DEFAULT, nomeFile }) {
+export async function generaElencoPDF({ colonne, righe, corsoUnico, stagioneNome, titolo = "SOCI E TESSERATI", sottotitolo = "", righeVuoteExtra = 0, altezzaRiga = ALTEZZA_RIGA_DEFAULT, nomeFile }) {
   const pdfDoc = await PDFDocument.create();
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
   const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
@@ -58,6 +58,7 @@ export async function generaElencoPDF({ colonne, righe, corsoUnico, stagioneNome
 
   const largCol = (id) => {
     if (id === "numero") return 32;
+    if (id === "nominativo") return 230; // Soci dell'associazione (30/11/2026)
     if (id === "cognome" || id === "nome") return 85;
     if (id === "telefono") return 100;
     if (id === "email") return 150;
@@ -94,6 +95,11 @@ export async function generaElencoPDF({ colonne, righe, corsoUnico, stagioneNome
       const info = `Anno: ${stagioneNome}     Corso: ${corsoUnico.disciplina}     Palestra: ${corsoUnico.sedeNome}     Orario: ${corsoUnico.giorni_orari}`;
       const wInfo = fontRegular.widthOfTextAtSize(info, 11);
       page.drawText(info, { x: (W - wInfo) / 2, y: yRiga, size: 11, font: fontRegular, color: nero });
+      yRiga -= 16;
+    } else if (sottotitolo) {
+      // es. "Anno: 2026/2027" per l'elenco dei soci dell'associazione (30/11/2026)
+      const wSub = fontRegular.widthOfTextAtSize(sottotitolo, 11);
+      page.drawText(sottotitolo, { x: (W - wSub) / 2, y: yRiga, size: 11, font: fontRegular, color: nero });
       yRiga -= 16;
     }
 
