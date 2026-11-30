@@ -3,6 +3,33 @@ import Papa from "papaparse";
 import { supabase } from "../../supabase.js";
 import { generaRegistroFirmeGiornoASI, generaRegistroFirmeGiornoLibertas } from "./registroFirme.js";
 import { generaFileASI, generaFileLibertas } from "./esportaAssicurazioni.js";
+import { generaElencoPDF } from "./elencoPersonalizzatoPDF.js";
+
+// Nota automatica per l'elenco "ISTRUTTORI e COLLABORATORI" (30/11/2026):
+// disciplina + palestre dai corsi assegnati nella stagione attiva, più "SEDE"
+// se ha turni in Via del Brolo. Es. "PILATES BOVEZZO/MOMPIANO · STEP BOVEZZO".
+function nomeSedeBreve(n) {
+  const t = String(n || "").split(" – ")[0].trim();
+  if (/sant'?anna/i.test(t)) return "SANT'ANNA";
+  if (/badia/i.test(t)) return "BADIA";
+  return t.toUpperCase();
+}
+function nomeDisciplinaBreve(d) {
+  const t = String(d || "").trim();
+  if (/^step/i.test(t)) return "STEP";
+  return t.toUpperCase();
+}
+function notaAutomatica(corsi, haSede) {
+  const perDisc = new Map();
+  for (const c of corsi || []) {
+    const d = nomeDisciplinaBreve(c.disciplina);
+    if (!perDisc.has(d)) perDisc.set(d, new Set());
+    perDisc.get(d).add(nomeSedeBreve(c.sede));
+  }
+  const parti = [...perDisc.entries()].map(([d, sedi]) => `${d} ${[...sedi].join("/")}`);
+  if (haSede) parti.push("SEDE");
+  return parti.join(" · ");
+}
 
 // Valori per i portali (19/10/2026). ASI: dal portale di Solomon, tipo tessera A,
 // qualifica Tecnico, disciplina ginnastica finalizzata alla salute ed al fitness.
@@ -73,6 +100,8 @@ export default function TesseramentoIstruttori({ onChiudi }) {
   const [importo, setImporto] = useState(null); // { ente, trovati:[{t, numero, scadenza}], nonTrovati:[...] }
   const [salvando, setSalvando] = useState(false);
   const [esitoImport, setEsitoImport] = useState("");
+  const [righeVuote, setRigheVuote] = useState(3);
+  const [incarichi, setIncarichi] = useState({}); // istruttore_id -> { corsi:[{disciplina,sede}], sede:bool }
 
   // Import del CSV rilasciato dal portale dopo il tesseramento (19/10/2026):
   // abbina il numero tessera a ogni istruttore tramite il codice fiscale.
@@ -123,11 +152,25 @@ export default function TesseramentoIstruttori({ onChiudi }) {
   useEffect(() => {
     (async () => {
       const { data, error } = await supabase.from("istruttori")
-        .select("id, nome, nome_legale, cognome, tipo, cf, tessera_libertas, scadenza_libertas, tessera_asi, scadenza_asi, qualifica_asi, data_nascita, comune_nascita, provincia_nascita, comune_residenza, provincia_residenza, cap, indirizzo_residenza, sesso, telefono, email")
+        .select("id, nome, nome_legale, cognome, tipo, cf, nota_elenco, tessera_libertas, scadenza_libertas, tessera_asi, scadenza_asi, qualifica_asi, data_nascita, comune_nascita, provincia_nascita, comune_residenza, provincia_residenza, cap, indirizzo_residenza, sesso, telefono, email")
         .eq("attivo", true).order("cognome");
       if (error) { setErrore(error.message); return; }
       setLista(data || []);
       setScelti(new Set((data || []).filter((t) => datiMancanti(t).length === 0).map((t) => t.id)));
+      // Corsi assegnati (stagione attiva) e turni SEDE, per le note dell'elenco
+      const [{ data: ic }, { data: st }] = await Promise.all([
+        supabase.from("istruttori_corsi").select("istruttore_id, corsi(disciplina, data_fine_effettiva, stagioni(attiva), sedi(nome))"),
+        supabase.from("sede_turni").select("istruttore_id").eq("attivo", true),
+      ]);
+      const inc = {};
+      for (const r of ic || []) {
+        const c = r.corsi;
+        if (!c || !c.stagioni?.attiva) continue;
+        if (c.data_fine_effettiva && c.data_fine_effettiva < new Date().toISOString().slice(0, 10)) continue; // corso chiuso
+        (inc[r.istruttore_id] ||= { corsi: [], sede: false }).corsi.push({ disciplina: c.disciplina, sede: c.sedi?.nome });
+      }
+      for (const r of st || []) (inc[r.istruttore_id] ||= { corsi: [], sede: false }).sede = true;
+      setIncarichi(inc);
     })();
   }, []);
 
@@ -155,6 +198,37 @@ export default function TesseramentoIstruttori({ onChiudi }) {
       const nomeFile = `Registro_${senzaFirma ? "Tesserati_senza_firma" : "Firme"}_${ente}_Istruttori.pdf`;
       if (ente === "ASI") await generaRegistroFirmeGiornoASI(sezioni, { nome: stagioneCorrente() }, nomeFile, { senzaFirma });
       else await generaRegistroFirmeGiornoLibertas(sezioni, { nome: stagioneCorrente() }, nomeFile, { senzaFirma });
+    } catch (e) { alert("Errore nella stampa: " + (e.message || e)); }
+    setStampa("");
+  }
+
+  const notaDi = (t) => (t.nota_elenco ?? "").trim() || notaAutomatica(incarichi[t.id]?.corsi, incarichi[t.id]?.sede);
+
+  async function salvaNota(id, testo) {
+    setLista((l) => l.map((t) => (t.id === id ? { ...t, nota_elenco: testo } : t)));
+    const { error } = await supabase.from("istruttori").update({ nota_elenco: testo.trim() || null }).eq("id", id);
+    if (error) alert("Errore nel salvataggio della nota: " + error.message);
+  }
+
+  // Elenco "ISTRUTTORI e COLLABORATORI" come il vecchio foglio Excel (30/11/2026)
+  async function stampaElenco() {
+    const persone = (lista || []).filter((t) => scelti.has(t.id));
+    if (!persone.length) { alert("Seleziona almeno una persona."); return; }
+    setStampa("elenco");
+    try {
+      await generaElencoPDF({
+        titolo: "ISTRUTTORI e COLLABORATORI",
+        sottotitolo: `Anno: ${stagioneCorrente()}`,
+        colonne: [
+          { id: "numero", label: "N." },
+          { id: "nominativo", label: "Nome e Cognome" },
+          { id: "telefono", label: "N. Telefono" },
+          { id: "note_manuali", label: "Note" },
+        ],
+        righe: persone.map((t, i) => [String(i + 1), `${String(t.cognome).toUpperCase()}   ${String(t.nome).toUpperCase()}`, t.telefono || "", notaDi(t)]),
+        righeVuoteExtra: Number(righeVuote) || 0,
+        nomeFile: `Lista_Istruttori_Collaboratori_${stagioneCorrente().replace("/", "-")}.pdf`,
+      });
     } catch (e) { alert("Errore nella stampa: " + (e.message || e)); }
     setStampa("");
   }
@@ -228,6 +302,30 @@ export default function TesseramentoIstruttori({ onChiudi }) {
             <button disabled={!!stampa} onClick={() => stampaRegistro("ASI")} style={btn("#1E3A5F", "white")}>
               {stampa === "ASI" ? "Preparo…" : (senzaFirma ? "🖨️ Registro ASI senza firma" : "🖨️ Registro firme ASI")}
             </button>
+          </div>
+
+          <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid #EEE" }}>
+            <div style={{ fontSize: 13, fontWeight: 700, color: "#374151", marginBottom: 6 }}>🖨️ Elenco istruttori e collaboratori</div>
+            <div style={{ fontSize: 12, color: "#6B7280", marginBottom: 8 }}>
+              Come il foglio Excel: nome e cognome, telefono e note (dei selezionati). Le note si compilano da sole con disciplina e palestre dei corsi assegnati; puoi cambiarle qui sotto.
+            </div>
+            <details style={{ marginBottom: 8 }}>
+              <summary style={{ cursor: "pointer", fontSize: 12.5, color: "#374151" }}>✏️ Modifica le note dell'elenco</summary>
+              <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 6 }}>
+                {lista.filter((t) => scelti.has(t.id)).map((t) => (
+                  <div key={t.id} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12.5 }}>
+                    <span style={{ minWidth: 170, fontWeight: 600 }}>{t.cognome} {t.nome}</span>
+                    <input defaultValue={notaDi(t)} onBlur={(e) => { const v = e.target.value; const auto = notaAutomatica(incarichi[t.id]?.corsi, incarichi[t.id]?.sede); if (v !== notaDi(t)) salvaNota(t.id, v === auto ? "" : v); }}
+                      placeholder="Note" style={{ ...inp, flex: 1 }} />
+                    {!t.telefono && <span style={{ color: "#B45309", fontSize: 11.5 }}>senza telefono</span>}
+                  </div>
+                ))}
+              </div>
+            </details>
+            <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", fontSize: 12.5 }}>
+              <label>Righe vuote in fondo <input type="number" min="0" max="30" value={righeVuote} onChange={(e) => setRigheVuote(e.target.value)} style={{ width: 55, marginLeft: 4, padding: "3px 5px" }} /></label>
+              <button disabled={!!stampa} onClick={stampaElenco} style={btn("#374151", "white")}>{stampa === "elenco" ? "Preparo…" : "🖨️ Stampa elenco (PDF)"}</button>
+            </div>
           </div>
 
           <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid #EEE" }}>
