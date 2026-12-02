@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import SceltaCorso from './SceltaCorso.jsx'
 import { supabase } from '../../supabase.js'
 import { generaPdfDomandaAdesione, comprimiTesseraPdf, estraiPaginaTesseraPerAI } from '../../pdfModuli.js'
 import ComboComune from '../../ComboComune.jsx'
@@ -190,13 +191,7 @@ function ModaleNuovaIscrizione({ socio, corsiEsclusi, onClose, onSalvato }) {
         {corsi && (
           <>
             <label style={{ fontSize: 11, color: SUB, display: 'block', marginBottom: 3 }}>Corso</label>
-            <select value={corsoId} onChange={e => { setCorsoId(e.target.value); setGiornoScelto('') }}
-              style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: `1px solid ${BD}`, fontSize: 13, marginBottom: 10 }}>
-              <option value="">Seleziona un corso…</option>
-              {corsi.map(c => (
-                <option key={c.id} value={c.id}>{c.disciplina} — {c.giorni_orari} ({c.sedi?.nome})</option>
-              ))}
-            </select>
+            <SceltaCorso corsi={corsi} value={corsoId} onChange={id => { setCorsoId(id); setGiornoScelto('') }} placeholder="Seleziona un corso" />
 
             {corso && bisettimanale && (
               <>
@@ -1640,13 +1635,7 @@ function AggiungiExtraSettembre({ iscrizione, onAggiornato }) {
         <div style={{ fontSize: 12, color: SUB }}>Nessun corso di settembre trovato in questa stagione.</div>
       ) : (
         <>
-          <select value={corsoId} onChange={e => setCorsoId(e.target.value)}
-            style={{ width: '100%', padding: '7px 9px', borderRadius: 7, border: `1px solid ${BD}`, fontSize: 12.5, marginBottom: 8 }}>
-            <option value="">— Seleziona il corso di settembre —</option>
-            {corsi.map(c => (
-              <option key={c.id} value={c.id}>{c.nome_visualizzato || c.disciplina} — {c.sedi?.nome} — {c.giorni_orari}</option>
-            ))}
-          </select>
+          <SceltaCorso corsi={corsi} value={corsoId} onChange={setCorsoId} placeholder="Seleziona il corso di settembre" />
 
           <div style={{ fontSize: 11, color: SUB, marginBottom: 4 }}>Quante volte a settimana</div>
           <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
@@ -1963,13 +1952,8 @@ function CambiaCorso({ iscrizione, socioCf, onAggiornato }) {
 
   const selettoreCorso = (etichetta, valCorsoId, setValCorsoId, valFreq, setValFreq, valGiorno, setValGiorno, corsoSelezionato, giorniSing, biset, escludiId) => (
     <>
-      <select value={valCorsoId} onChange={e => { setValCorsoId(e.target.value); setValFreq('2x'); setValGiorno('') }}
-        style={{ width: '100%', padding: '7px 9px', borderRadius: 7, border: `1px solid ${BD}`, fontSize: 12.5, marginBottom: 8 }}>
-        <option value="">— {etichetta} —</option>
-        {corsi.filter(c => c.id !== escludiId).map(c => (
-          <option key={c.id} value={c.id}>{c.nome_visualizzato || c.disciplina} — {c.sedi?.nome} — {c.giorni_orari}</option>
-        ))}
-      </select>
+      <SceltaCorso corsi={corsi} value={valCorsoId} escludiId={escludiId} placeholder={etichetta}
+        onChange={id => { setValCorsoId(id); setValFreq('2x'); setValGiorno('') }} />
 
       {biset && (
         <div style={{ marginBottom: 8 }}>
