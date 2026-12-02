@@ -1769,7 +1769,37 @@ function ModificaPagamento({ iscrizione, onAggiornato }) {
 // tutto. Cambia solo corso_id/frequenza/giorno_scelto; tutto il resto della
 // riga (documenti, stato pagamento/certificato, importo dichiarato) resta
 // invariato. Aggiunta il 30/08/2026 dopo un caso reale (Bardelloni Donatella).
-function CambiaCorso({ iscrizione, socioCf, onAggiornato }) {
+// Email alla persona dopo un cambio di corso (02/12/2026, richiesta di Solomon)
+async function inviaEmailVariazioneCorso({ email, nome, prima, dopo, extra }) {
+  if (!email) return false
+  const righe = [
+    `Buongiorno ${nome || ''},`.trim(),
+    '',
+    'ti confermiamo la variazione della tua iscrizione:',
+    '',
+    `• prima: ${prima}`,
+    `• ora: ${dopo}`,
+    ...(extra ? [`• ${extra}`] : []),
+    '',
+    'Pagamento, certificato medico e documenti già consegnati restano validi: non devi fare nulla.',
+    '',
+    'Per qualsiasi dubbio puoi scriverci su WhatsApp al 327 868 1393.',
+    '',
+    'Distinti saluti,',
+    'La segreteria',
+  ]
+  try {
+    const res = await fetch('https://ebsuqdxflygxhuptnnun.supabase.co/functions/v1/invia-email-iscrizione', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tipo: 'comunicazione_libera', destinatarioEmail: email.trim(), destinatarioNome: nome || '',
+        oggetto: 'A.S.D. Sempre In Forma - Variazione della tua iscrizione', corpoTesto: righe.join('\n') }),
+    })
+    const d = await res.json().catch(() => ({}))
+    return !!(d.success || d.messageId)
+  } catch { return false }
+}
+
+function CambiaCorso({ iscrizione, socioCf, socioEmail, socioNome, onAggiornato }) {
   const [aperto, setAperto] = useState(false)
   const [corsi, setCorsi] = useState(null)
   const [corsoId, setCorsoId] = useState('')
@@ -1793,6 +1823,7 @@ function CambiaCorso({ iscrizione, socioCf, onAggiornato }) {
   // pagamento", lasciando la seconda iscrizione "in attesa" anche quando la
   // persona aveva già pagato tutto e stava solo cambiando orario).
   const [secondoStessoPagamento, setSecondoStessoPagamento] = useState(true)
+  const [avvisaEmail, setAvvisaEmail] = useState(true)
   const [salvando, setSalvando] = useState(false)
   const [errore, setErrore] = useState('')
 
@@ -1827,6 +1858,14 @@ function CambiaCorso({ iscrizione, socioCf, onAggiornato }) {
   const giorniSingoli2 = corso2 ? estraiGiorniSingoli(corso2.giorni_orari) : []
   const bisettimanale2 = giorniSingoli2.length === 2 && corso2?.ha_variante_frequenza !== false
 
+  const descrivi = (c, freq, giorno) => c ? `${c.nome_visualizzato || c.disciplina} — ${giorno ? giorno + ' ' + String(c.giorni_orari || '').replace(/^[^\d]*/, '') : c.giorni_orari}${c.sedi?.nome ? ` — ${c.sedi.nome}` : ''}` : ''
+  const avvisa = async (prima, dopo, extra) => {
+    if (!avvisaEmail || !socioEmail) return
+    const ok = await inviaEmailVariazioneCorso({ email: socioEmail, nome: socioNome, prima, dopo, extra })
+    if (!ok) alert("Variazione salvata, ma l'email alla persona non è partita: avvisala tu.")
+  }
+  const corsoPrima = () => descrivi(iscrizione.corsi, iscrizione.frequenza, iscrizione.frequenza === '1x' ? iscrizione.giorno_scelto : null)
+
   const conferma = async () => {
     if (!corsoId) { setErrore('Seleziona il nuovo corso.'); return }
     if (bisettimanale && frequenza === '1x' && !giornoScelto) { setErrore('Seleziona quale giorno.'); return }
@@ -1847,6 +1886,7 @@ function CambiaCorso({ iscrizione, socioCf, onAggiornato }) {
       const { error } = await supabase.from('iscrizioni').update({ corso_id: corsoId, frequenza: '2x', giorno_scelto: null, note: nota }).eq('id', iscrizione.id)
       setSalvando(false)
       if (error) { setErrore('Errore: ' + error.message); return }
+      await avvisa(corsoPrima(), `${descrivi(corso)} — 2 volte a settimana`)
       setAperto(false); onAggiornato(); return
     }
 
@@ -1880,6 +1920,7 @@ function CambiaCorso({ iscrizione, socioCf, onAggiornato }) {
         }).eq('id', iscrizione.id)
         setSalvando(false)
         if (e2) { setErrore('Errore: ' + e2.message); return }
+        await avvisa(corsoPrima(), `${descrivi(corso)} — 2 volte a settimana`)
         setAperto(false); onAggiornato(); return
       }
     }
@@ -1937,6 +1978,8 @@ function CambiaCorso({ iscrizione, socioCf, onAggiornato }) {
       if (errore2) { setErrore('Il primo spostamento è andato a buon fine, ma la seconda iscrizione ha dato errore: ' + errore2.message); setSalvando(false); return }
     }
 
+    await avvisa(corsoPrima(), descrivi(corso, frequenza, bisettimanale && frequenza === '1x' ? giornoScelto : null),
+      aggiungiSecondo ? `in più: ${descrivi(corso2, frequenza2, bisettimanale2 && frequenza2 === '1x' ? giornoScelto2 : null)}` : null)
     setSalvando(false)
     setAperto(false)
     onAggiornato()
@@ -2022,6 +2065,11 @@ function CambiaCorso({ iscrizione, socioCf, onAggiornato }) {
               </button>
             </div>
           )}
+
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: socioEmail ? '#374151' : SUB, margin: '0 0 8px', cursor: socioEmail ? 'pointer' : 'default' }}>
+            <input type="checkbox" checked={avvisaEmail && !!socioEmail} disabled={!socioEmail} onChange={e => setAvvisaEmail(e.target.checked)} />
+            {socioEmail ? <>📧 Avvisa la persona via email della variazione ({socioEmail})</> : <>📧 Nessuna email in anagrafica: la persona non verrà avvisata</>}
+          </label>
 
           {errore && <p style={{ fontSize: 11.5, color: R, margin: '0 0 8px' }}>{errore}</p>}
 
@@ -2849,7 +2897,7 @@ Per l'ente: se compare \"Libertas\" o il codice societa' BS481 e' \"Libertas\"; 
             {i.note && <div style={{ fontSize: 11.5, color: SUB, marginTop: 6, fontStyle: 'italic' }}>{i.note}</div>}
             <NotaVisibileSocio iscrizione={i} />
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <CambiaCorso iscrizione={i} socioCf={socio.cf} onAggiornato={caricaIscrizioni} />
+              <CambiaCorso iscrizione={i} socioCf={socio.cf} socioEmail={socio.email} socioNome={socio.soprannome || socio.nome} onAggiornato={caricaIscrizioni} />
               <ModificaPagamento iscrizione={i} onAggiornato={caricaIscrizioni} />
               <AggiungiExtraSettembre iscrizione={i} onAggiornato={caricaIscrizioni} />
               {['confermato', 'dichiarato'].includes(i.stato_pagamento) && i.frequenza === '1x' && i.giorno_scelto && i.corsi?.ha_variante_frequenza
