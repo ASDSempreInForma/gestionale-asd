@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { generaElencoPDF } from "../admin/elencoPersonalizzatoPDF.js";
 import jsQR from "jsqr";
 import SiteHeader from "../../SiteHeader.jsx";
 import SiteFooter from "../../SiteFooter.jsx";
@@ -447,7 +448,58 @@ function ScannerQR({ onScansione, onClose }) {
   );
 }
 
-function CardCorso({ corso, istruttore, callFnWithAuth, onAggiornato }) {
+// Lista iscritti da stampare (02/12/2026): solo per gli istruttori autorizzati
+// dalla segreteria (istruttori.puo_stampare_elenco). Nome e cognome, telefono
+// e, se scelto, una colonna Note vuota da compilare a mano.
+function StampaListaCorso({ corso, giorniLezioneNomi }) {
+  const [giorno, setGiorno] = useState("tutti");
+  const [conNote, setConNote] = useState(true);
+  const [preparo, setPreparo] = useState(false);
+  async function stampa() {
+    const elenco = corso.iscritti
+      .filter((i) => giorno === "tutti" || i.frequenza !== "1x" || i.giorno_scelto === giorno)
+      .slice()
+      .sort((a, b) => `${a.cognome} ${a.nome}`.localeCompare(`${b.cognome} ${b.nome}`, "it", { sensitivity: "base" }));
+    if (!elenco.length) { alert("Nessun iscritto da stampare."); return; }
+    setPreparo(true);
+    try {
+      const oggi = new Date();
+      const anno = oggi.getMonth() >= 7 ? oggi.getFullYear() : oggi.getFullYear() - 1;
+      const sotto = `${corso.disciplina} — ${giorno === "tutti" ? corso.giorni_orari : giorno} — ${corso.sede}     Anno: ${anno}/${anno + 1}`;
+      await generaElencoPDF({
+        titolo: "ELENCO ISCRITTI",
+        sottotitolo: sotto,
+        colonne: [
+          { id: "numero", label: "N." },
+          { id: "nominativo", label: "Nome e Cognome" },
+          { id: "telefono", label: "N. Telefono" },
+          ...(conNote ? [{ id: "note_manuali", label: "Note" }] : []),
+        ],
+        righe: elenco.map((i, n) => [String(n + 1), `${String(i.cognome || "").toUpperCase()}   ${String(i.nome || "").toUpperCase()}`, i.telefono || "", ""].slice(0, conNote ? 4 : 3)),
+        righeVuoteExtra: 3,
+        nomeFile: `Elenco_${String(corso.disciplina).replace(/[^a-zA-Z0-9]+/g, "_")}_${giorno === "tutti" ? "tutti" : giorno}.pdf`,
+      });
+    } catch (e) { alert("Errore nella stampa: " + (e.message || e)); }
+    setPreparo(false);
+  }
+  return (
+    <div style={{ marginTop: 10, padding: "10px 12px", background: "#F8FAFC", borderRadius: 10, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", fontSize: 12.5 }}>
+      <span style={{ fontWeight: 700, color: "#334155" }}>🖨️ Lista iscritti</span>
+      {giorniLezioneNomi.length > 1 && (
+        <select value={giorno} onChange={(e) => setGiorno(e.target.value)} style={{ padding: "4px 6px", borderRadius: 6, border: "1px solid #cbd5e1", fontSize: 12.5 }}>
+          <option value="tutti">Tutti i giorni</option>
+          {giorniLezioneNomi.map((g) => <option key={g} value={g}>Solo {g}</option>)}
+        </select>
+      )}
+      <label style={{ display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
+        <input type="checkbox" checked={conNote} onChange={(e) => setConNote(e.target.checked)} /> colonna Note
+      </label>
+      <button onClick={stampa} disabled={preparo} style={{ ...styles.btnSecondary, padding: "6px 12px" }}>{preparo ? "Preparo…" : "Scarica PDF"}</button>
+    </div>
+  );
+}
+
+function CardCorso({ corso, istruttore, callFnWithAuth, onAggiornato, puoStampare }) {
   const oggiNum = new Date().getDay();
   const nomeGiornoOggi = GIORNI_IT[oggiNum];
   const giorniLezione = giorniSettimanaDelCorso(corso.giorni_orari);
@@ -592,6 +644,7 @@ function CardCorso({ corso, istruttore, callFnWithAuth, onAggiornato }) {
           </button>
         )}
       </div>
+      {puoStampare && <StampaListaCorso corso={corso} giorniLezioneNomi={giorniLezioneNomi} />}
 
       {aperto && (
         <div style={{ marginTop: 14 }}>
@@ -801,6 +854,17 @@ export default function AreaIstruttori() {
 
   const callFnWithAuth = (payload) => callFn({ ...payload, email: sessione.email, telefono: sessione.telefono });
 
+  // Permesso di stampare la lista iscritti (02/12/2026), deciso dalla segreteria
+  const [puoStampare, setPuoStampare] = useState(false);
+  useEffect(() => {
+    if (!sessione) { setPuoStampare(false); return; }
+    fetch(`${SUPABASE_URL}/functions/v1/area-istruttori-elenco`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", apikey: ANON_KEY, Authorization: `Bearer ${ANON_KEY}` },
+      body: JSON.stringify({ email: sessione.email, telefono: sessione.telefono }),
+    }).then((r) => r.json()).then((d) => setPuoStampare(!!d?.puo_stampare_elenco)).catch(() => setPuoStampare(false));
+  }, [sessione]);
+
   const caricaDati = async () => {
     setLoadingDati(true);
     const r = await callFn({ action: "get_corsi", email: sessione.email, telefono: sessione.telefono });
@@ -965,7 +1029,7 @@ export default function AreaIstruttori() {
         )}
 
         {corsiVisibili.map((c) => (
-          <CardCorso key={c.id} corso={c} istruttore={istruttore} callFnWithAuth={callFnWithAuth} onAggiornato={caricaDati} />
+          <CardCorso key={c.id} corso={c} istruttore={istruttore} callFnWithAuth={callFnWithAuth} onAggiornato={caricaDati} puoStampare={puoStampare} />
         ))}
       </div>
     </div>

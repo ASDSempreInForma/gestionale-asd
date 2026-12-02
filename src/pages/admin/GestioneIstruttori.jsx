@@ -225,7 +225,7 @@ export default function GestioneIstruttori({ onVaiAContratto }){
         .from("istruttori")
         .select(`
           id,nome,cognome,telefono,email,compenso_lezione_default,attivo,tipo,tariffa_oraria,modalita_pagamento,fa_segreteria,
-          sede_attivo,accesso_sede,tariffa_sede_1,tariffa_sede_2_3,tariffa_sede_4_5,
+          sede_attivo,accesso_sede,puo_stampare_elenco,tariffa_sede_1,tariffa_sede_2_3,tariffa_sede_4_5,
           indirizzo_residenza,cap,comune_residenza,provincia_residenza,cf,
           istruttori_corsi(
             id, giorno_settimana,
@@ -254,7 +254,7 @@ export default function GestioneIstruttori({ onVaiAContratto }){
           nome:t.nome, cognome:t.cognome, telefono:t.telefono, email:t.email,
           tipo:t.tipo||"istruttore", tariffaOraria:t.tariffa_oraria||0, modalitaPagamento:t.modalita_pagamento||"oraria", faSegreteria:!!t.fa_segreteria,
           compenso:t.compenso_lezione_default||0,
-          sedeAttivo:t.sede_attivo||false, accessoSede:t.accesso_sede||false,
+          sedeAttivo:t.sede_attivo||false, accessoSede:t.accesso_sede||false, puoStampareElenco:!!t.puo_stampare_elenco,
           tariffaSede1:t.tariffa_sede_1, tariffaSede23:t.tariffa_sede_2_3, tariffaSede45:t.tariffa_sede_4_5,
           cf:t.cf, indirizzo_residenza:t.indirizzo_residenza, cap:t.cap, comune_residenza:t.comune_residenza, provincia_residenza:t.provincia_residenza,
           colore:COLORI_DISPONIBILI[idx%COLORI_DISPONIBILI.length],
@@ -406,7 +406,7 @@ export default function GestioneIstruttori({ onVaiAContratto }){
 
   // ── Aggiorna flag SEDE (insegna alla SEDE / accesso Area SEDE) ──
   async function aggiornaFlagSede(id, campo, valore){
-    const chiaveStato = campo==="sede_attivo" ? "sedeAttivo" : "accessoSede";
+    const chiaveStato = campo==="sede_attivo" ? "sedeAttivo" : campo==="puo_stampare_elenco" ? "puoStampareElenco" : "accessoSede";
     setSaving(p=>({...p,[campo+"_"+id]:true}));
     const {error}=await supabase.from("istruttori").update({[campo]:valore}).eq("id",id);
     setIstruttori(prev=>prev.map(t=>t.id===id?{...t,[chiaveStato]:valore}:t));
@@ -985,6 +985,12 @@ export default function GestioneIstruttori({ onVaiAContratto }){
                     <option key={c.id} value={c.id}>{c.disciplina} — {c.sedi?.nome} ({c.giorni_orari})</option>
                   ))}
                 </select>
+                {/* Permesso di stampare la lista iscritti dall'Area Istruttori (02/12/2026) */}
+                <label style={{display:"flex",alignItems:"center",gap:8,fontSize:12,color:C.text,marginTop:12,cursor:"pointer"}}>
+                  <input type="checkbox" checked={!!t.puoStampareElenco}
+                    onChange={e=>aggiornaFlagSede(t.id,"puo_stampare_elenco",e.target.checked)}/>
+                  🖨️ Può stampare la lista iscritti dei suoi corsi (Area Istruttori)
+                </label>
                 {/* SEDE (Via del Brolo) — compensi a scaglione, registrati nell'Area SEDE separata */}
                 <div style={{fontSize:11,fontWeight:700,color:C.textSub,textTransform:"uppercase",letterSpacing:"0.06em",marginTop:16,marginBottom:10}}>
                   SEDE (Via del Brolo)
