@@ -2139,6 +2139,13 @@ function ProfiloSocio({ socio, onChiudi, onAggiornato, onEliminato }) {
   const [iscrizioni, setIscrizioni] = useState(null)
   const [mostraStagionePassate, setMostraStagionePassate] = useState(false)
   const [blocco, setBlocco] = useState(socio.is_admin_blocked)
+  // 02/12/2026 (caso Sabaudo): niente email automatiche sul certificato
+  const [noAvvisiCert, setNoAvvisiCert] = useState(!!socio.no_avvisi_certificato)
+  const salvaNoAvvisiCert = async (v) => {
+    setNoAvvisiCert(v)
+    const { error } = await supabase.from('soci').update({ no_avvisi_certificato: v }).eq('cf', socio.cf)
+    if (error) { alert('Errore: ' + error.message); setNoAvvisiCert(!v) }
+  }
   const [motivoBlocco, setMotivoBlocco] = useState(socio.blocco_motivo || '')
   const [salvandoBlocco, setSalvandoBlocco] = useState(false)
   const [nota, setNota] = useState(socio.note || '')
@@ -2696,6 +2703,16 @@ Per l'ente: se compare \"Libertas\" o il codice societa' BS481 e' \"Libertas\"; 
             </div>
           )}
           <div style={{ fontSize: 11, color: SUB, marginTop: 6 }}>Caricare il nuovo PDF sovrascrive quello dell'anno precedente. Il numero di tessera viene letto e salvato in automatico.</div>
+        </div>
+
+        <div style={{ background: noAvvisiCert ? '#FFF7ED' : '#F8FAFC', borderRadius: 10, padding: 12, marginBottom: 10 }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
+            <input type="checkbox" checked={noAvvisiCert} onChange={e => salvaNoAvvisiCert(e.target.checked)} />
+            🔕 Sospendi le email automatiche sul certificato medico
+          </label>
+          <div style={{ fontSize: 11.5, color: SUB, marginTop: 4 }}>
+            Niente promemoria "certificato mancante", "in scadenza" o "scaduto". Si salva subito. Le iscrizioni con "Non contare il posto" sono già escluse in automatico.
+          </div>
         </div>
 
         <div style={{ background: blocco ? RL : '#F8FAFC', borderRadius: 10, padding: 12, marginBottom: 16 }}>
