@@ -132,22 +132,6 @@ export default function GestioneIstruttori({ onVaiAContratto }){
       });
   },[meseSelIdx]);
 
-  // Riepilogo compensi SEDE (Via del Brolo) del mese selezionato — le lezioni sono
-  // registrate a parte nell'Area SEDE (login separato), qui mostriamo solo il totale.
-  const [sedeRiepilogo,setSedeRiepilogo]=useState([]);
-  const [caricandoSede,setCaricandoSede]=useState(false);
-  useEffect(()=>{
-    const m=MESI_STAGIONE[meseSelIdx];
-    if(!m) return;
-    setCaricandoSede(true);
-    supabase.functions.invoke("area-sede",{body:{action:"riepilogo_compensi",payload:{anno:m.anno,mese:m.mese}}})
-      .then(({data,error})=>{
-        if(error){ console.error("Errore riepilogo SEDE:",error); setSedeRiepilogo([]); }
-        else setSedeRiepilogo(data?.riepilogo||[]);
-      })
-      .finally(()=>setCaricandoSede(false));
-  },[meseSelIdx]);
-
   // Ore/compenso SEDE per istruttore nel mese selezionato (02/10/2026): prima le schede
   // e il totale contavano solo la Palestra, quindi chi lavorava solo in SEDE risultava a 0.
   // Stesso calcolo di Compensi (calcoloSede.js).
@@ -178,6 +162,10 @@ export default function GestioneIstruttori({ onVaiAContratto }){
     }
     return out;
   },[istruttori,sedeDati]);
+
+  // Pagamenti: insegnanti spuntati per sommare solo il loro compenso (richiesta di Solomon, 04/12/2026)
+  const [selPag,setSelPag]=useState(()=>new Set());
+  const toggleSelPag=(id)=>setSelPag(prev=>{ const n=new Set(prev); n.has(id)?n.delete(id):n.add(id); return n; });
 
   async function salvaOreCollaboratore(istruttoreId, ore){
     const m=MESI_STAGIONE[meseSelIdx];
@@ -665,15 +653,17 @@ export default function GestioneIstruttori({ onVaiAContratto }){
     return {fatte,sospese,assenti,recuperi,sostituto,totLez,totalePalestra,sede,totale,haAttivita:totLez>0||sede.oreSedeTotali>0};
   }
 
-  const totMese=istruttori.reduce((acc,t)=>{
+  // Totale del mese di una persona: lezioni palestra + SEDE + eventuale segreteria (stesso calcolo del totale generale)
+  function totaleMesePersona(t){
     let tot=0;
     if(faSegreteria(t)){
       tot+=t.modalitaPagamento==="forfait" ? (oreCollab[t.id]?.forfait||0) : (oreCollab[t.id]?.ore||0)*(t.tariffaOraria||0);
     }
     if(t.tipo!=="collaboratore"){ const r=reportInstr(t.id); tot+=(r?.totale||0); }
     else { tot+=(sedePerIstr[t.id]?.importoSede||0); }
-    return acc+tot;
-  },0);
+    return tot;
+  }
+  const totMese=istruttori.reduce((acc,t)=>acc+totaleMesePersona(t),0);
 
   // Recupero stagionale
   const lezTutte=lezioni.filter(l=>!l.isRecupero);
@@ -1289,36 +1279,71 @@ export default function GestioneIstruttori({ onVaiAContratto }){
           <div style={{fontSize:26,fontWeight:700,color:C.greenD}}>{fmtEuro(totMese)}</div>
         </div>
 
-        {(caricandoSede||sedeRiepilogo.length>0)&&(
-          <div style={{background:"white",border:`1px solid ${C.border}`,borderRadius:13,marginBottom:14,overflow:"hidden"}}>
-            <div style={{padding:"12px 15px",borderBottom:`1px solid ${C.border}`,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-              <div style={{fontSize:12,fontWeight:600,color:C.text}}>🏋️ Dettaglio SEDE (Via del Brolo) · già incluso nel totale</div>
-              <div style={{fontSize:10,color:C.textSub}}>inserite nell'Area SEDE separata</div>
-            </div>
-            <div style={{padding:"9px 15px"}}>
-              {caricandoSede?(
-                <div style={{fontSize:12,color:C.textSub,padding:"6px 0"}}>Caricamento…</div>
-              ):sedeRiepilogo.length===0?(
-                <div style={{fontSize:12,color:C.textSub,padding:"6px 0"}}>Nessuna lezione SEDE registrata per {meseSel.labelFull}.</div>
-              ):sedeRiepilogo.map(r=>(
-                <div key={r.istruttore_id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"6px 0",borderBottom:`1px solid ${C.border}`}}>
-                  <div style={{fontSize:12,color:C.text}}>
-                    {r.cognome} {r.nome}
-                    <span style={{fontSize:11,color:C.textSub}}> · {r.lezioni_totali} lezioni · {r.ore_totali} ore</span>
-                    {r.tariffa_mancante&&<span style={{fontSize:10,color:C.amber,marginLeft:6}}>⚠️ tariffa mancante</span>}
-                  </div>
-                  <div style={{fontSize:13,fontWeight:700,color:C.greenD}}>{fmtEuro(r.compenso_totale)}</div>
+        {(()=>{
+          const conImporto=istruttori.filter(t=>totaleMesePersona(t)>0);
+          const scelti=istruttori.filter(t=>selPag.has(t.id));
+          const totSel=scelti.reduce((a,t)=>a+totaleMesePersona(t),0);
+          return(
+            <div style={{background:"white",border:`1px solid ${selPag.size?C.blue+"66":C.border}`,borderRadius:12,padding:"10px 15px",marginBottom:12}}>
+              <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,flexWrap:"wrap"}}>
+                <div style={{fontSize:12,color:C.textSub}}>
+                  ☑️ Spunta gli insegnanti per sommare solo il loro compenso
                 </div>
-              ))}
-              {sedeRiepilogo.length>0&&(
-                <div style={{display:"flex",justifyContent:"space-between",paddingTop:8,marginTop:2}}>
-                  <div style={{fontSize:11,fontWeight:600,color:C.textSub}}>Totale SEDE {meseSel.labelFull}</div>
-                  <div style={{fontSize:14,fontWeight:700,color:C.greenD}}>{fmtEuro(sedeRiepilogo.reduce((a,r)=>a+r.compenso_totale,0))}</div>
+                <div style={{display:"flex",gap:6}}>
+                  <button onClick={()=>setSelPag(new Set(conImporto.map(t=>t.id)))}
+                    style={{padding:"5px 11px",background:"white",border:`1px solid ${C.border}`,borderRadius:8,fontSize:11,fontWeight:600,color:C.textSub,cursor:"pointer"}}>
+                    Seleziona tutti
+                  </button>
+                  <button onClick={()=>setSelPag(new Set())} disabled={!selPag.size}
+                    style={{padding:"5px 11px",background:"white",border:`1px solid ${C.border}`,borderRadius:8,fontSize:11,fontWeight:600,color:C.textSub,cursor:selPag.size?"pointer":"default",opacity:selPag.size?1:0.5}}>
+                    Nessuno
+                  </button>
+                </div>
+              </div>
+              {scelti.length>0&&(
+                <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,marginTop:9,paddingTop:9,borderTop:`1px solid ${C.border}`}}>
+                  <div>
+                    <div style={{fontSize:11,fontWeight:600,color:C.blue,textTransform:"uppercase",letterSpacing:"0.06em"}}>Totale selezionati ({scelti.length})</div>
+                    <div style={{fontSize:11,color:C.textSub,marginTop:2}}>{scelti.map(t=>`${t.cognome} ${t.nome}`).join(", ")}</div>
+                  </div>
+                  <div style={{fontSize:22,fontWeight:700,color:C.blue,whiteSpace:"nowrap"}}>{fmtEuro(totSel)}</div>
                 </div>
               )}
             </div>
-          </div>
-        )}
+          );
+        })()}
+
+        {(()=>{
+          // 04/12/2026: prima il riquadro usava il riepilogo della funzione area-sede, che non
+          // toglieva le chiusure SEDE (festivita) e quindi mostrava piu ore delle schede e del totale
+          // (es. Cordovani dicembre 74 ore invece di 48). Ora usa lo stesso calcolo (calcoloSede.js).
+          const righe=istruttori.map(t=>({t,s:sedePerIstr[t.id]})).filter(x=>x.s&&x.s.oreSedeTotali>0)
+            .sort((a,b)=>b.s.importoSede-a.s.importoSede);
+          if(!righe.length) return null;
+          return(
+          <div style={{background:"white",border:`1px solid ${C.border}`,borderRadius:13,marginBottom:14,overflow:"hidden"}}>
+            <div style={{padding:"12px 15px",borderBottom:`1px solid ${C.border}`,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+              <div style={{fontSize:12,fontWeight:600,color:C.text}}>🏋️ Dettaglio SEDE (Via del Brolo) · già incluso nel totale</div>
+              <div style={{fontSize:10,color:C.textSub}}>chiusure SEDE già tolte</div>
+            </div>
+            <div style={{padding:"9px 15px"}}>
+              {righe.map(({t,s})=>(
+                <div key={t.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"6px 0",borderBottom:`1px solid ${C.border}`}}>
+                  <div style={{fontSize:12,color:C.text}}>
+                    {t.cognome} {t.nome}
+                    <span style={{fontSize:11,color:C.textSub}}> · {s.oreSedeTotali} ore</span>
+                    {s.righeSede.some(r=>r.tariffaMancante)&&<span style={{fontSize:10,color:C.amber,marginLeft:6}}>⚠️ tariffa mancante</span>}
+                  </div>
+                  <div style={{fontSize:13,fontWeight:700,color:C.greenD}}>{fmtEuro(s.importoSede)}</div>
+                </div>
+              ))}
+              <div style={{display:"flex",justifyContent:"space-between",paddingTop:8,marginTop:2}}>
+                <div style={{fontSize:11,fontWeight:600,color:C.textSub}}>Totale SEDE {meseSel.labelFull}</div>
+                <div style={{fontSize:14,fontWeight:700,color:C.greenD}}>{fmtEuro(righe.reduce((a,x)=>a+x.s.importoSede,0))}</div>
+              </div>
+            </div>
+          </div>);
+        })()}
 
         {istruttori.map(t=>{
           const rep=reportInstr(t.id);
@@ -1326,8 +1351,10 @@ export default function GestioneIstruttori({ onVaiAContratto }){
           const lezIstr=lezMese.filter(l=>l.istruttoreId===t.id||l.sostitutoId===t.id);
           return(
             <div key={t.id} style={{background:"white",border:`1px solid ${C.border}`,borderRadius:13,marginBottom:9,overflow:"hidden"}}>
-              <div style={{padding:"12px 15px",display:"flex",alignItems:"center",justifyContent:"space-between",borderBottom:`1px solid ${C.border}`}}>
+              <div style={{padding:"12px 15px",display:"flex",alignItems:"center",justifyContent:"space-between",borderBottom:`1px solid ${C.border}`,background:selPag.has(t.id)?C.blue+"0F":"white"}}>
                 <div style={{display:"flex",alignItems:"center",gap:9}}>
+                  <input type="checkbox" checked={selPag.has(t.id)} onChange={()=>toggleSelPag(t.id)}
+                    title="Somma nel totale selezionati" style={{width:18,height:18,cursor:"pointer",accentColor:C.blue}}/>
                   <div style={{width:34,height:34,borderRadius:"50%",background:t.colore+"22",display:"flex",alignItems:"center",justifyContent:"center",
                     fontSize:12,fontWeight:700,color:t.colore}}>{(t.nome[0]||"")}{(t.cognome[0]||"")}</div>
                   <div>
@@ -1385,6 +1412,8 @@ export default function GestioneIstruttori({ onVaiAContratto }){
                 <div key={t.id} style={{background:"white",border:`1px solid ${C.border}`,borderRadius:13,marginBottom:9,padding:"12px 15px"}}>
                   <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:8}}>
                     <div style={{display:"flex",alignItems:"center",gap:9}}>
+                      <input type="checkbox" checked={selPag.has(t.id)} onChange={()=>toggleSelPag(t.id)}
+                        title="Somma nel totale selezionati (compreso il resto del suo compenso del mese)" style={{width:18,height:18,cursor:"pointer",accentColor:C.blue}}/>
                       <div style={{width:34,height:34,borderRadius:"50%",background:t.colore+"22",display:"flex",alignItems:"center",justifyContent:"center",
                         fontSize:12,fontWeight:700,color:t.colore}}>{(t.nome[0]||"")}{(t.cognome[0]||"")}</div>
                       <div>
