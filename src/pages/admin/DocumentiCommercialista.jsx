@@ -40,6 +40,10 @@ const dataIt = (iso) => iso ? new Date(iso + (iso.length === 10 ? 'T12:00:00' : 
 const nomeVisto = (t) => `${t.cognome} ${t.nome}`.trim()
 const pulito = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '')
 const rapporto = (t) => t.tipo_contratto === 'partita_iva' ? 'Partita IVA' : 'Collaborazione sportiva'
+// Partita IVA (regola di Solomon, 10/12/2026): alla commercialista vanno tutte le FATTURE
+// ricevute, non i fogli compensi né la dichiarazione di fine anno. Nel DB si usano gli stessi
+// tipi (foglio_pagamento / foglio_precedente): cambia solo come vengono chiamati e nominati.
+const isPiva = (t) => t.tipo_contratto === 'partita_iva'
 const annoPredefinito = () => { const d = new Date(); return d.getMonth() <= 2 ? d.getFullYear() - 1 : d.getFullYear() }
 
 // Una o più pagine (foto già "scansionate" o PDF) → un solo PDF
@@ -105,9 +109,10 @@ export default function DocumentiCommercialista() {
       const precedenti = docs.filter(d => d.tipo === 'foglio_precedente')
       const dichiarazione = docs.some(d => d.tipo === 'dichiarazione_annuale')
       const mancano = []
-      if (pag.length > pagConFoglio.length) mancano.push(`${pag.length - pagConFoglio.length} fogli firmati`)
-      if (saldo > 0 && precedenti.length === 0) mancano.push('fogli prima del gestionale')
-      if (!dichiarazione) mancano.push('dichiarazione di fine anno')
+      const piva = isPiva(t)
+      if (pag.length > pagConFoglio.length) mancano.push(`${pag.length - pagConFoglio.length} ${piva ? 'fatture' : 'fogli firmati'}`)
+      if (saldo > 0 && precedenti.length === 0) mancano.push(piva ? 'fatture prima del gestionale' : 'fogli prima del gestionale')
+      if (!dichiarazione && !piva) mancano.push('dichiarazione di fine anno')
       if (!t.cf) mancano.push('codice fiscale')
       return { t, pag, saldo, docs, totale, pagConFoglio, precedenti, dichiarazione, mancano }
     }).filter(r => r.totale > 0 || r.docs.length > 0)
@@ -142,10 +147,11 @@ export default function DocumentiCommercialista() {
           const { data, error } = await supabase.storage.from(BUCKET).download(d.percorso)
           if (error) throw new Error(`${nomeVisto(r.t)}: ${error.message}`)
           let nome
+          const pref = isPiva(r.t) ? 'fattura' : 'compensi'
           if (d.tipo === 'foglio_pagamento') {
             const p = r.pag.find(x => x.id === d.pagamento_id)
-            nome = `compensi_${p?.data_fine?.slice(0, 7) || 'pagamento'}_${pulito(p?.periodo_label || d.descrizione || '')}`
-          } else if (d.tipo === 'foglio_precedente') nome = `compensi_prima_del_gestionale_${pulito(d.descrizione || '')}`
+            nome = `${pref}_${p?.data_fine?.slice(0, 7) || 'pagamento'}_${pulito(p?.periodo_label || d.descrizione || '')}`
+          } else if (d.tipo === 'foglio_precedente') nome = `${pref}_prima_del_gestionale_${pulito(d.descrizione || '')}`
           else if (d.tipo === 'dichiarazione_annuale') nome = `dichiarazione_fine_anno_${anno}`
           else nome = `altro_${pulito(d.descrizione || '')}`
           nome = nome.replace(/_+$/, '')
@@ -165,8 +171,8 @@ export default function DocumentiCommercialista() {
         [`Totale compensi ${anno} (€)`]: Math.round(r.totale * 100) / 100,
         'di cui pagati prima del gestionale (€)': Math.round(r.saldo * 100) / 100,
         'Pagamenti registrati': r.pag.length,
-        'Fogli firmati presenti': r.pagConFoglio.length + r.precedenti.length,
-        'Dichiarazione fine anno': r.dichiarazione ? 'sì' : 'NO',
+        'Fogli firmati / fatture presenti': r.pagConFoglio.length + r.precedenti.length,
+        'Dichiarazione fine anno': isPiva(r.t) ? 'non serve (P.IVA)' : (r.dichiarazione ? 'sì' : 'NO'),
         'Mancano': r.mancano.join(', '),
       }))
       const ws = XLSX.utils.json_to_sheet(fogli)
@@ -225,7 +231,7 @@ export default function DocumentiCommercialista() {
         <div style={{ background: 'white', border: `1px solid ${BD}`, borderRadius: 12, overflow: 'hidden' }}>
           <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 1.2fr 1fr 0.9fr 1fr 0.9fr', gap: 8, padding: '9px 14px', background: '#F9FAFB',
             fontSize: 11, fontWeight: 700, color: SUB, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-            <div>Persona</div><div>Codice fiscale</div><div>Rapporto</div><div style={{ textAlign: 'right' }}>Totale {anno}</div><div>Fogli firmati</div><div>Dichiarazione</div>
+            <div>Persona</div><div>Codice fiscale</div><div>Rapporto</div><div style={{ textAlign: 'right' }}>Totale {anno}</div><div>Fogli firmati / fatture</div><div>Dichiarazione</div>
           </div>
           {righe.map(r => {
             const fogliAttesi = r.pag.length + (r.saldo > 0 ? 1 : 0)
@@ -242,7 +248,9 @@ export default function DocumentiCommercialista() {
                   <div style={{ fontSize: 12, color: SUB }}>{rapporto(r.t)}</div>
                   <div style={{ textAlign: 'right', fontWeight: 600 }}>{euro(r.totale)}</div>
                   <div style={{ color: fogliOk >= fogliAttesi ? VERDE : ROSSO, fontWeight: 600 }}>{fogliOk}/{fogliAttesi}</div>
-                  <div style={{ color: r.dichiarazione ? VERDE : ROSSO, fontWeight: 600 }}>{r.dichiarazione ? '✓ caricata' : '✗ manca'}</div>
+                  {isPiva(r.t)
+                    ? <div style={{ color: SUB, fontSize: 12 }}>non serve (P.IVA)</div>
+                    : <div style={{ color: r.dichiarazione ? VERDE : ROSSO, fontWeight: 600 }}>{r.dichiarazione ? '✓ caricata' : '✗ manca'}</div>}
                 </div>
                 {isOpen && <Dettaglio r={r} anno={anno} onCarica={setCarica} onElimina={elimina} />}
               </div>
@@ -287,6 +295,7 @@ function RigaDoc({ titolo, sotto, docs, onCarica, onElimina, obbligatorio = true
 
 function Dettaglio({ r, anno, onCarica, onElimina }) {
   const t = r.t
+  const piva = isPiva(t)
   return (
     <div style={{ padding: '4px 14px 14px 36px', background: '#F8FAFC' }}>
       {r.pag.length > 0 && <div style={{ fontSize: 11, fontWeight: 700, color: SUB, textTransform: 'uppercase', margin: '8px 0 2px' }}>Pagamenti registrati nel gestionale</div>}
@@ -295,24 +304,27 @@ function Dettaglio({ r, anno, onCarica, onElimina }) {
           titolo={`${p.periodo_label || `${dataIt(p.data_inizio)} – ${dataIt(p.data_fine)}`} · ${euro(p.importo_totale)}`}
           sotto={p.data_pagamento ? `pagato il ${dataIt(p.data_pagamento)}` : null}
           docs={r.docs.filter(d => d.tipo === 'foglio_pagamento' && d.pagamento_id === p.id)}
+          etichettaCarica={piva ? '📎 Carica fattura' : '📎 Carica firmato'}
           onCarica={() => onCarica({ istruttore: t, tipo: 'foglio_pagamento', pagamento: p })} onElimina={onElimina} />
       ))}
 
       {r.saldo > 0 && <>
         <div style={{ fontSize: 11, fontWeight: 700, color: SUB, textTransform: 'uppercase', margin: '12px 0 2px' }}>Prima del gestionale</div>
         <RigaDoc
-          titolo={`Fogli dei compensi pagati prima del gestionale · ${euro(r.saldo)}`}
-          sotto="Fotografa i fogli firmati su carta: puoi caricarli uno per mese o tutti insieme (più pagine nello stesso PDF)."
+          titolo={piva ? `Fatture dei compensi pagati prima del gestionale · ${euro(r.saldo)}` : `Fogli dei compensi pagati prima del gestionale · ${euro(r.saldo)}`}
+          sotto={piva ? 'Carica il PDF di ogni fattura (o la foto): una alla volta oppure più fatture nello stesso PDF.' : 'Fotografa i fogli firmati su carta: puoi caricarli uno per mese o tutti insieme (più pagine nello stesso PDF).'}
           docs={r.precedenti}
-          etichettaCarica="📎 Carica fogli"
+          etichettaCarica={piva ? '📎 Carica fatture' : '📎 Carica fogli'}
           onCarica={() => onCarica({ istruttore: t, tipo: 'foglio_precedente' })} onElimina={onElimina} />
       </>}
 
-      <div style={{ fontSize: 11, fontWeight: 700, color: SUB, textTransform: 'uppercase', margin: '12px 0 2px' }}>Fine anno</div>
-      <RigaDoc titolo={`Dichiarazione di fine anno ${anno} firmata`}
-        sotto="Si genera da 💶 Compensi → Autocertificazione annuale; qui carichi la copia firmata."
-        docs={r.docs.filter(d => d.tipo === 'dichiarazione_annuale')}
-        onCarica={() => onCarica({ istruttore: t, tipo: 'dichiarazione_annuale' })} onElimina={onElimina} />
+      {!piva && <>
+        <div style={{ fontSize: 11, fontWeight: 700, color: SUB, textTransform: 'uppercase', margin: '12px 0 2px' }}>Fine anno</div>
+        <RigaDoc titolo={`Dichiarazione di fine anno ${anno} firmata`}
+          sotto="Si genera da 💶 Compensi → Autocertificazione annuale; qui carichi la copia firmata."
+          docs={r.docs.filter(d => d.tipo === 'dichiarazione_annuale')}
+          onCarica={() => onCarica({ istruttore: t, tipo: 'dichiarazione_annuale' })} onElimina={onElimina} />
+      </>}
       <RigaDoc titolo="Altri documenti (facoltativo)" obbligatorio={false} etichettaCarica="📎 Carica"
         docs={r.docs.filter(d => d.tipo === 'altro')}
         onCarica={() => onCarica({ istruttore: t, tipo: 'altro' })} onElimina={onElimina} />
@@ -352,7 +364,7 @@ function ModaleCarica({ istruttore, tipo, pagamento, anno, onChiudi, onSalvato }
   return (
     <div onClick={onChiudi} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 14 }}>
       <div onClick={e => e.stopPropagation()} style={{ background: 'white', borderRadius: 14, padding: 18, width: '100%', maxWidth: 480, maxHeight: '90vh', overflowY: 'auto' }}>
-        <div style={{ fontSize: 16, fontWeight: 700 }}>{TIPI[tipo]}</div>
+        <div style={{ fontSize: 16, fontWeight: 700 }}>{isPiva(istruttore) && tipo === 'foglio_pagamento' ? 'Fattura' : isPiva(istruttore) && tipo === 'foglio_precedente' ? 'Fatture prima del gestionale' : TIPI[tipo]}</div>
         <div style={{ fontSize: 12.5, color: SUB, margin: '2px 0 12px' }}>
           {nomeVisto(istruttore)}{pagamento ? ` · ${pagamento.periodo_label || ''} · ${euro(pagamento.importo_totale)}` : ` · anno ${anno}`}
         </div>
@@ -360,7 +372,7 @@ function ModaleCarica({ istruttore, tipo, pagamento, anno, onChiudi, onSalvato }
         {pagine.map((p, i) => (
           <div key={chiavi[i]}>
             {pagine.length > 1 && <div style={{ fontSize: 11.5, color: SUB, marginBottom: 4 }}>Pagina {i + 1}</div>}
-            <CampoDocumento colore={C} etichettaPulsante={i === 0 ? '📷 Fotografa o scegli il foglio firmato' : `📷 Pagina ${i + 1}`}
+            <CampoDocumento colore={C} etichettaPulsante={i === 0 ? (isPiva(istruttore) && tipo !== 'altro' ? '📄 Scegli il PDF della fattura (o fotografala)' : '📷 Fotografa o scegli il foglio firmato') : `📷 Pagina ${i + 1}`}
               onChange={(r) => setPagine(prev => prev.map((x, k) => k === i ? r : x))} />
           </div>
         ))}
