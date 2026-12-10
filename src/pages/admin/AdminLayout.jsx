@@ -20,6 +20,7 @@ import GenerazioneAttestati from './GenerazioneAttestati.jsx'
 import Note from './Note.jsx'
 import GestioneSede from './GestioneSede.jsx'
 import Compensi from './Compensi.jsx'
+import DocumentiCommercialista from './DocumentiCommercialista.jsx'
 import ControlloPagamenti from './ControlloPagamenti.jsx'
 import SociAssociazione from './SociAssociazione.jsx'
 
@@ -65,6 +66,7 @@ const SEZIONI = [
       { id: 'gestione-sede', icon: '🏢', label: 'Gestione SEDE' },
       { id: 'istruttori',   icon: '👨‍🏫', label: 'Istruttori' },
       { id: 'compensi',     icon: '💶', label: 'Compensi' },
+      { id: 'documenti-commercialista', icon: '📦', label: 'Documenti commercialista' },
       { id: 'gestione-stagioni', icon: '🗓️', label: 'Stagioni' },
       { id: 'calcolatore-prezzi', icon: '🧮', label: 'Calcolatore prezzi' },
     ],
@@ -227,6 +229,7 @@ export default function AdminLayout({ user, onLogout }) {
         {pagina === 'gestione-corsi' && <GestioneCorsi />}
         {pagina === 'gestione-sede' && <GestioneSede />}
         {pagina === 'compensi' && <Compensi istruttoreIniziale={istruttoreCompensi} />}
+        {pagina === 'documenti-commercialista' && <DocumentiCommercialista />}
         {pagina === 'calcolatore-prezzi' && <CalcolatorePrezzi />}
         {pagina === 'gestione-stagioni' && <GestioneStagioni />}
         {pagina === 'corsi'       && <VistaCorsomobile />}
