@@ -342,7 +342,10 @@ function BadgeRata2({ stato }) {
   return s ? <span className={`badge ${s.cls}`}>{s.label}</span> : null;
 }
 
-function CardRinnovoRata2({ socio, iscrizioni, finestra, onCarica, onVediDocumento, callFnWithAuth, onFatto }) {
+// 11/12/2026 (regola di Solomon): chi non ha mai consegnato il certificato medico non può
+// rinnovare il 2° quadrimestre finché non lo carica (controllo anche nel DB, trigger
+// trg_rinnovo_rata2_serve_certificato).
+function CardRinnovoRata2({ socio, iscrizioni, finestra, onCarica, onVediDocumento, callFnWithAuth, onFatto, senzaCertificato = false, onApriCertificato }) {
   const bloccata = (i) => ["dichiarato", "confermato"].includes(i.stato_pagamento_rata2);
   const [scelte, setScelte] = useState(() =>
     Object.fromEntries(iscrizioni.map((i) => [i.id, i.rinnovo_rata2_risposta === "no" ? false : i.rinnovo_rata2_risposta === "si" ? true : null]))
@@ -391,6 +394,14 @@ function CardRinnovoRata2({ socio, iscrizioni, finestra, onCarica, onVediDocumen
           : <>Il periodo per rinnovare si è chiuso il {fmtData(finestra.al)}.</>}
       </div>
 
+      {senzaCertificato && finestra.aperta && (
+        <div style={{ background: "#FEF2F2", border: "1px solid #FECACA", borderRadius: 10, padding: 12, marginBottom: 10, fontSize: 13.5, color: "#991B1B" }}>
+          <b>🩺 Per rinnovare devi prima caricare il certificato medico.</b><br />
+          Non ci risulta ancora il tuo certificato per l'attività sportiva non agonistica: caricalo qui e poi potrai confermare il rinnovo.
+          <div><button onClick={onApriCertificato} style={{ ...styles.btnPrimary, marginTop: 10 }}>📷 Carica il certificato medico</button></div>
+        </div>
+      )}
+
       {iscrizioni.map((i) => (
         <div key={i.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", borderTop: "1px solid #F1E3C8", padding: "10px 0" }}>
           <div>
@@ -401,7 +412,9 @@ function CardRinnovoRata2({ socio, iscrizioni, finestra, onCarica, onVediDocumen
             <BadgeRata2 stato={i.stato_pagamento_rata2} />
           ) : finestra.aperta ? (
             <div style={{ display: "flex", gap: 6 }}>
-              <button style={pill(scelte[i.id] === true, "#16a34a")} onClick={() => setScelte((p) => ({ ...p, [i.id]: true }))}>Sì, rinnovo</button>
+              <button style={{ ...pill(scelte[i.id] === true, "#16a34a"), ...(senzaCertificato ? { opacity: 0.4, cursor: "not-allowed" } : {}) }} disabled={senzaCertificato}
+                title={senzaCertificato ? "Carica prima il certificato medico" : undefined}
+                onClick={() => setScelte((p) => ({ ...p, [i.id]: true }))}>Sì, rinnovo</button>
               <button style={pill(scelte[i.id] === false, "#64748b")} onClick={() => setScelte((p) => ({ ...p, [i.id]: false }))}>No</button>
             </div>
           ) : (
@@ -1212,6 +1225,11 @@ export default function AreaTesserati() {
   const causaleIntegrazione = (i) =>
     `${(socio.nome || "").trim().toUpperCase()} ${(socio.cognome || "").trim().toUpperCase()} ${componiCodice(corsoPerMotore(i), "2x", pagamentoMotore(i.tipo_pagamento))} INTEGRAZIONE`;
 
+  // Certificato mai consegnato: nessuna iscrizione con certificato (valido o scaduto) e nessuno in SEDE
+  const senzaCertificato =
+    !iscrizioniAttive.some((i) => ["valido", "scaduto"].includes(i.stato_certificato) || i.certificato_url) &&
+    !(sede?.certificato?.presente);
+
   const mostraRata2 =
     !!finestraRata2 && iscrizioniQuad1.length > 0 &&
     (finestraRata2.aperta || (finestraRata2.chiusa && iscrizioniQuad1.some((i) => i.rinnovo_rata2_risposta === "si" || i.stato_pagamento_rata2)));
@@ -1347,6 +1365,8 @@ export default function AreaTesserati() {
             onVediDocumento={vediDocumento}
             callFnWithAuth={callFnWithAuth}
             onFatto={(msg) => { setMessaggio(msg); caricaDati(); }}
+            senzaCertificato={senzaCertificato}
+            onApriCertificato={() => setModaleCertificato(iscrizioniAttive.find((i) => i.stato_certificato === "mancante") || iscrizioniQuad1[0])}
           />
         )}
 
