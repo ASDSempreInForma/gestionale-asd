@@ -243,7 +243,10 @@ export default function ControlloPagamenti() {
         ...s,
         codici: s.codici.sort(),
         stato: ordineStato.find(o => s.iscrizioni.some(i => i.stato_pagamento === o)) || s.iscrizioni[0]?.stato_pagamento,
-        incasso: s.iscrizioni.every(i => i.incasso_verificato_il) ? s.iscrizioni[0].incasso_verificato_il : null,
+        // 11/12/2026: due corsi pagati con un solo versamento (stessa ricevuta) contano come incassati
+        // anche se l'incasso era stato segnato su uno solo dei due (casi Foresti, Hodzic, Krajisnik…).
+        incasso: s.iscrizioni.every(i => i.incasso_verificato_il || (i.ricevuta_url && s.iscrizioni.some(j => j.incasso_verificato_il && j.ricevuta_url === i.ricevuta_url)))
+          ? (s.iscrizioni.find(i => i.incasso_verificato_il)?.incasso_verificato_il || null) : null,
         confermatoIl: s.iscrizioni.map(i => i.verificato_il).filter(Boolean).sort().pop() || null,
         conRicevuta: s.iscrizioni.some(i => i.ricevuta_url),
         // importi delle singole iscrizioni (es. integrazione di un corso aggiunto
@@ -324,7 +327,14 @@ export default function ControlloPagamenti() {
       // Bonifico di sola integrazione: segno l'incasso solo sulle iscrizioni
       // di quell'importo, non su quelle già pagate prima.
       const parziale = abbinamentoParziale(candidati, mov.importo)
-      const ids = parziale ? parziale.righe.map(i => i.id) : candidati.flatMap(s => s.iscrizioni.map(i => i.id))
+      let ids = parziale ? parziale.righe.map(i => i.id) : candidati.flatMap(s => s.iscrizioni.map(i => i.id))
+      // Pagamento normale (non integrazione/2ª rata): estendo l'incasso agli altri corsi pagati
+      // con la stessa ricevuta, altrimenti il secondo corso risulta "confermato senza incasso".
+      if (!parziale || parziale.tipo !== 'integrazione' && parziale.tipo !== 'rata2') {
+        const tutte = candidati.flatMap(s => s.iscrizioni)
+        const ricevute = new Set(tutte.filter(i => ids.includes(i.id) && i.ricevuta_url).map(i => i.ricevuta_url))
+        ids = [...new Set([...ids, ...tutte.filter(i => i.ricevuta_url && ricevute.has(i.ricevuta_url)).map(i => i.id)])]
+      }
       const datiIncasso = parziale?.tipo === 'integrazione' ? { integrazione_incasso_il: mov.data }
         : parziale?.tipo === 'rata2' ? { rata2_incasso_il: mov.data }
         : {
