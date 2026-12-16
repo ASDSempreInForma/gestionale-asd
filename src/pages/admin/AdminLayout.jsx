@@ -21,6 +21,7 @@ import Note from './Note.jsx'
 import GestioneSede from './GestioneSede.jsx'
 import Compensi from './Compensi.jsx'
 import DocumentiCommercialista from './DocumentiCommercialista.jsx'
+import PrenotaRecupero from './PrenotaRecupero.jsx'
 import ControlloPagamenti from './ControlloPagamenti.jsx'
 import SociAssociazione from './SociAssociazione.jsx'
 
@@ -52,6 +53,8 @@ const SEZIONI = [
       // solo verifica interna degli incassi, non cambia lo stato dei pagamenti
       { id: 'controllo-pagamenti', icon: '🏦', label: 'Controllo pagamenti' },
       { id: 'prove',         icon: '📋', label: 'Gestione prove' },
+      // Recuperi chiesti su WhatsApp (16/12/2026)
+      { id: 'recuperi-prenotati', icon: '🔁', label: 'Recuperi prenotati' },
       { id: 'acquisisci-modulo', icon: '📝', label: 'Acquisisci modulo' },
       { id: 'certificati',  icon: '📷', label: 'Scanner certificati' },
       { id: 'elenco-personalizzato', icon: '📋', label: 'Elenco personalizzato' },
@@ -230,6 +233,7 @@ export default function AdminLayout({ user, onLogout }) {
         {pagina === 'gestione-sede' && <GestioneSede />}
         {pagina === 'compensi' && <Compensi istruttoreIniziale={istruttoreCompensi} />}
         {pagina === 'documenti-commercialista' && <DocumentiCommercialista />}
+        {pagina === 'recuperi-prenotati' && <PrenotaRecupero />}
         {pagina === 'calcolatore-prezzi' && <CalcolatorePrezzi />}
         {pagina === 'gestione-stagioni' && <GestioneStagioni />}
         {pagina === 'corsi'       && <VistaCorsomobile />}

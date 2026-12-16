@@ -622,6 +622,7 @@ function CardCorso({ corso, istruttore, callFnWithAuth, onAggiornato, puoStampar
           <div style={{ color: "#94a3b8", fontSize: 12, marginTop: 2 }}>
             {corso.iscritti.length} iscritti in totale
             {(corso.prove || []).length > 0 && <> · <span style={{ color: "#7C3AED" }}>{corso.prove.length} in prova</span></>}
+            {(corso.recuperi || []).length > 0 && <> · <span style={{ color: "#B45309" }}>{corso.recuperi.length} recuperi</span></>}
           </div>
         </div>
         {!eCollaboratore && giaSegnata === "fatta" && <span style={styles.badgeVerde}>✓ Lezione di oggi segnata come svolta</span>}
@@ -731,6 +732,31 @@ function CardCorso({ corso, istruttore, callFnWithAuth, onAggiornato, puoStampar
             </button>
           )}
           {eOggiSelezionato && messaggio && <p style={{ fontSize: 12.5, color: "#475569", marginTop: 8 }}>{messaggio}</p>}
+
+          {/* Recuperi prenotati dalla segreteria (16/12/2026): SOLO LETTURA.
+              Persone di altri corsi che vengono a recuperare una lezione qui. */}
+          {(corso.recuperi || []).length > 0 && (
+            <div style={{ marginTop: 18 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: "#B45309", marginBottom: 6 }}>
+                🔁 Vengono a recuperare ({corso.recuperi.length})
+              </div>
+              {corso.recuperi.map((r) => {
+                const d = new Date(r.data + "T12:00:00");
+                const oggiR = r.data === new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Rome" });
+                return (
+                  <div key={r.id} style={{ ...styles.rigaIscritto, background: oggiR ? "#FFFBEB" : undefined }}>
+                    <span style={{ flex: 1 }}>
+                      <div>{capitalizza(r.cognome)} {capitalizza(r.nome)}</div>
+                      <div style={{ fontSize: 11.5, color: "#94a3b8" }}>
+                        {oggiR ? "Oggi" : d.toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" })}
+                        {r.telefono ? ` · ${r.telefono}` : ""}{r.nota ? ` · ${r.nota}` : ""}
+                      </div>
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
 
           {/* Persone in prova (29/09/2026): SOLO LETTURA, per sapere chi aspettarsi.
               Non entrano nel check-in e l'istruttore non cambia lo stato della prova:
