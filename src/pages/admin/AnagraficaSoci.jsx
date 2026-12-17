@@ -2821,6 +2821,16 @@ Per l'ente: se compare \"Libertas\" o il codice societa' BS481 e' \"Libertas\"; 
               </div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'flex-start' }}>
                 <BadgePagamento stato={i.stato_pagamento} />
+                {/* Tipo di quota (17/12/2026, richiesta di Solomon): annuale o quadrimestrale a colpo d'occhio */}
+                {i.tipo_pagamento && (
+                  <span title={i.importo_dichiarato ? `Importo dichiarato: ${Number(i.importo_dichiarato).toFixed(2).replace('.', ',')} €` : undefined}
+                    style={{ background: i.tipo_pagamento === 'annuale' ? '#EDE9FE' : '#FFEDD5', color: i.tipo_pagamento === 'annuale' ? '#5B21B6' : '#9A3412',
+                      borderRadius: 20, padding: '2px 9px', fontSize: 11.5, fontWeight: 600 }}>
+                    {i.tipo_pagamento === 'annuale' ? '📅 Annuale' : i.tipo_pagamento === 'quad1' ? '½ 1° quadrimestre' : i.tipo_pagamento === 'quad2' ? '½ Da gennaio' : i.tipo_pagamento}
+                    {i.importo_dichiarato ? ` · ${Number(i.importo_dichiarato).toLocaleString('it-IT')} €` : ''}
+                    {i.tipo_pagamento === 'quad1' && (i.stato_pagamento_rata2 === 'confermato' ? ' · 2ª rata ✓' : i.stato_pagamento_rata2 === 'dichiarato' ? ' · 2ª rata in verifica' : '')}
+                  </span>
+                )}
                 {/* Controllo interno dall'estratto conto (pagina Controllo pagamenti):
                     NON cambia lo stato del pagamento, dice solo che i soldi sono arrivati */}
                 {i.incasso_verificato_il && (
